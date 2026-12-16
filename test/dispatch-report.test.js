@@ -7,12 +7,18 @@ import {
   assertSlackWebhook,
   cleanGroupToken,
   composeDispatchReport,
-  formatDispatchReport,
+  dispatchMachineLines,
+  formatScoreLine,
+  formatScoreboardHeader,
   ordersForDispatchDay,
   parseReportRequest,
   planDispatchPost,
   priorMonthDispatches,
+  readyStockCount,
+  scoreboardBlocks,
+  scoreboardProgress,
   todayIst,
+  tomorrowShipments,
 } from "../src/domain/dispatchReport.js";
 import { handleOpsHttp, todayIst as opsTodayIst } from "../src/domain/opsHttp.js";
 
@@ -136,25 +142,18 @@ describe("orders going out on a date", () => {
 });
 
 describe("report text and month-to-date count", () => {
-  it("matches the Slack dispatch report format", () => {
-    const text = formatDispatchReport({
-      date: "2026-12-16",
-      groups: ["G1558", "G1549", "G1554", "G1559", "G1540", "G1560"],
-      count: 6,
-      mtd: 23,
-      pendingLines: [],
-    });
-    assert.equal(
-      text,
-      [
-        "Daily dispatch Report",
-        "",
-        ":date: Date: 16 December 2026",
-        ":package: Devices Dispatched: 6",
-        ":1234: Dispatch Group numbers: G1558 G1549 G1554 G1559 G1540 G1560",
-        ":bar_chart: MTD Dispatches: 23",
-      ].join("\n")
-    );
+  it("builds the 16 Dec scoreboard with a 20-block bar", () => {
+    assert.equal(formatScoreboardHeader("2026-12-16"), "📦🚚 Dispatch Report · Wed 16 Dec 🗓️");
+    assert.equal(formatScoreLine(6, 23, 60), "Today: 6     MTD: 23     Target: 60");
+    const progress = scoreboardProgress(23, 60);
+    assert.equal(progress.percent, 38);
+    assert.equal(progress.filled, 8);
+    assert.equal(progress.barLine, `${"▓".repeat(8)}${"░".repeat(12)}  38%`);
+    const over = scoreboardProgress(90, 60);
+    assert.equal(over.percent, 150);
+    assert.equal(over.filled, 20);
+    assert.equal(over.barLine.startsWith("▓".repeat(20)), true);
+    assert.match(over.barLine, /  150%$/);
   });
 
   it("counts ticked and extra groups, and leaves pending lines out of both totals", () => {
@@ -185,13 +184,99 @@ describe("report text and month-to-date count", () => {
     assert.equal(report.mtd, 5);
     assert.deepEqual(report.extras, {
       groups: ["G1501", "G1560"],
-      pending: ["G1602 ships tomorrow"],
+      pending: [],
     });
-    assert.match(report.text, /Devices Dispatched: 4/);
-    assert.match(report.text, /Dispatch Group numbers: G1558 G1549 G1501 G1560/);
-    assert.match(report.text, /MTD Dispatches: 5/);
-    assert.match(report.text, /:hourglass: Pending: G1602 ships tomorrow/);
-    assert.equal(report.text.includes("Devices Dispatched: 5"), false);
+    assert.match(report.text, /Today: 4     MTD: 5     Target: 60/);
+    assert.match(report.text, /✅ X35M35 · 👤 Meera · 📍 Pune/);
+    assert.equal(report.text.includes("G1602"), false);
+    assert.equal(report.text.includes("hourglass"), false);
+    assert.equal(report.blocks[0].text.text, "📦🚚 Dispatch Report · Wed 16 Dec 🗓️");
+    assert.equal(report.blocks.some((block) => block.type === "divider"), true);
+  });
+
+  it("lists linked machines, tomorrow's linked orders, ready stock above 3, and a target hit", () => {
+    const packedMachines = [1, 2, 3, 4].map((n) => packed({ id: `free-${n}`, machineNumber: `X35F0${n}`, groupNumber: "" }));
+    const machines = [
+      packed({
+        id: "m35",
+        machineNumber: "X35M35",
+        groupNumber: "G1558",
+        dispatch: { dispatched: true, date: TODAY },
+      }),
+      packed({ id: "m-next", machineNumber: "X35M80", groupNumber: "G1600" }),
+      packed({ id: "m-wait", machineNumber: "", groupNumber: "" }),
+      ...packedMachines,
+    ];
+    const orders = [
+      order({
+        id: "G1558",
+        groupNumber: "G1558",
+        customer: "Akhil Verma",
+        city: "Noida",
+        machineId: "m35",
+        machineNumber: "X35M35",
+      }),
+      order({
+        id: "G1600",
+        groupNumber: "G1600",
+        customer: "Later Clinic",
+        city: "Kochi",
+        shippingDate: "2026-12-17",
+        machineId: "m-next",
+        machineNumber: "X35M80",
+      }),
+      order({
+        id: "G1601",
+        groupNumber: "G1601",
+        customer: "No Machine",
+        city: "Pune",
+        shippingDate: "2026-12-17",
+        machineId: "",
+        machineNumber: "",
+      }),
+    ];
+    assert.equal(readyStockCount(machines, orders), 5);
+    assert.deepEqual(
+      tomorrowShipments({ date: TODAY, orders, machines, excludeGroups: ["G1558"] }).map((row) => row.group),
+      ["G1600"]
+    );
+    const report = composeDispatchReport({
+      date: TODAY,
+      machines,
+      orders,
+      tickedGroups: ["G1558"],
+      extraGroups: [],
+      monthlyTarget: 1,
+    });
+    assert.equal(
+      report.text,
+      [
+        "📦🚚 Dispatch Report · Wed 16 Dec 🗓️",
+        "",
+        "Today: 1     MTD: 1     Target: 1",
+        `${"▓".repeat(20)}  100%`,
+        "",
+        "✅ X35M35 · 👤 Akhil Verma · 📍 Noida",
+        "",
+        "⏳ Tomorrow: G1600 Later Clinic",
+        "🏭 Ready stock: 5 packed machines",
+        "🎉 Target hit!",
+      ].join("\n")
+    );
+    assert.equal(report.text.includes("G1601"), false);
+    assert.equal(report.text.includes("No Machine"), false);
+    const blocks = scoreboardBlocks({
+      header: formatScoreboardHeader(TODAY),
+      scoreLine: formatScoreLine(1, 1, 1),
+      barLine: report.blocks.find((block) => block.type === "section").text.text.split("\n")[1],
+      machineLines: dispatchMachineLines(["G1558"], orders, machines),
+      footerLines: report.footerLines,
+    });
+    assert.equal(blocks[0].type, "header");
+    assert.equal(blocks[1].type, "divider");
+    assert.equal(blocks[2].type, "section");
+    assert.match(blocks[2].text.text, /^Today: 1     MTD: 1     Target: 1\n/);
+    assert.equal(blocks.at(-1).text.text.includes("⏳ Tomorrow:"), true);
   });
 });
 

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import StatusTag from "../components/StatusTag.jsx";
 import { STATUS } from "../constants.js";
 import {
+  DEFAULT_MONTHLY_TARGET,
   cleanGroupToken,
   composeDispatchReport,
   ordersForDispatchDay,
@@ -11,7 +12,7 @@ import {
 } from "../domain/dispatchReport.js";
 import { isSafeGroupId } from "../domain/orderModel.js";
 import { canAssignOrderMachine, canRepostDispatchReport } from "../utils/access.js";
-import { postDispatchReport, subscribeToDispatchReport } from "../utils/dispatchReportApi.js";
+import { postDispatchReport, subscribeToDispatchReport, subscribeToMonthlyTarget } from "../utils/dispatchReportApi.js";
 import { assignMachineToOrder, unassignMachineFromOrder } from "../utils/ordersApi.js";
 import { computeStatus } from "../utils/status.js";
 
@@ -88,9 +89,8 @@ export default function DispatchReport({
   const [date, setDate] = useState(today);
   const [ticked, setTicked] = useState({});
   const [extraGroups, setExtraGroups] = useState([]);
-  const [pendingLines, setPendingLines] = useState([]);
   const [extraDraft, setExtraDraft] = useState("");
-  const [pendingDraft, setPendingDraft] = useState("");
+  const [monthlyTarget, setMonthlyTarget] = useState(DEFAULT_MONTHLY_TARGET);
   const [search, setSearch] = useState("");
   const [linkGroup, setLinkGroup] = useState("");
   const [machineQuery, setMachineQuery] = useState("");
@@ -146,14 +146,12 @@ export default function DispatchReport({
       for (const row of rows) next[row.groupNumber] = selected.has(row.groupNumber);
       setTicked(next);
       setExtraGroups(Array.isArray(saved.extras?.groups) ? saved.extras.groups : []);
-      setPendingLines(Array.isArray(saved.extras?.pending) ? saved.extras.pending : []);
       return;
     }
     const next = {};
     for (const row of rows) next[row.groupNumber] = row.dispatchedOnDate;
     setTicked(next);
     setExtraGroups([]);
-    setPendingLines([]);
   }, [date, rowKey, posted, rows]);
 
   useEffect(() => {
@@ -179,6 +177,14 @@ export default function DispatchReport({
       }
     );
   }, [date, preview]);
+
+  useEffect(() => {
+    if (preview) {
+      setMonthlyTarget(DEFAULT_MONTHLY_TARGET);
+      return undefined;
+    }
+    return subscribeToMonthlyTarget(setMonthlyTarget, () => setMonthlyTarget(DEFAULT_MONTHLY_TARGET));
+  }, [preview]);
 
   useEffect(() => {
     if (!confirming) return undefined;
@@ -208,9 +214,9 @@ export default function DispatchReport({
       orders: view.orders,
       tickedGroups,
       extraGroups,
-      pendingLines,
+      monthlyTarget,
     });
-  }, [date, rows, ticked, extraGroups, pendingLines, view]);
+  }, [date, rows, ticked, extraGroups, monthlyTarget, view]);
 
   const query = search.trim().toLowerCase();
   const visibleRows = query
@@ -267,24 +273,6 @@ export default function DispatchReport({
       });
     }
     setExtraDraft("");
-  }
-
-  function addPending(event) {
-    event.preventDefault();
-    const line = pendingDraft.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
-    if (!line) return;
-    if (pendingLines.length >= 8) {
-      setPageError("At most 8 pending lines.");
-      return;
-    }
-    if (line.length > 300) {
-      setPageError("Pending lines must be 300 characters or fewer.");
-      return;
-    }
-    markEdited();
-    setPendingLines((prev) => [...prev, line]);
-    setPendingDraft("");
-    setPageError("");
   }
 
   async function handleAssign(order, machine) {
@@ -352,7 +340,6 @@ export default function DispatchReport({
         date,
         groups: rows.filter((row) => ticked[row.groupNumber]).map((row) => row.groupNumber),
         extraGroups,
-        pendingLines,
         repost: alreadyPosted,
       };
       if (preview) {
@@ -396,7 +383,7 @@ export default function DispatchReport({
       </div>
       <p className="section-sub">
         Tick the orders that actually went out. Please Ship orders still waiting are listed for today,
-        plus any machine dispatched on the date you pick. Pending notes are not counted.
+        plus any machine dispatched on the date you pick. Tomorrow's line only includes orders that already have a machine.
       </p>
 
       <div className="field">
@@ -590,43 +577,10 @@ export default function DispatchReport({
         )}
       </section>
 
-      <section className="panel dispatch-extra">
-        <div className="section-title">Pending orders</div>
-        <div className="section-sub">Ships in the next day or so. Added under the report. Not counted.</div>
-        <form className="dispatch-add" onSubmit={addPending}>
-          <input
-            value={pendingDraft}
-            onChange={(event) => setPendingDraft(event.target.value)}
-            placeholder="G1602 tomorrow morning"
-            aria-label="Pending note"
-          />
-          <button type="submit" className="btn">Add</button>
-        </form>
-        {pendingLines.length > 0 && (
-          <ul className="dispatch-notes">
-            {pendingLines.map((line, index) => (
-              <li key={`${line}-${index}`}>
-                <span>{line}</span>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    markEdited();
-                    setPendingLines((prev) => prev.filter((_, item) => item !== index));
-                  }}
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       <div className="report-bar">
         <div>
           <div className="report-bar-count">{report ? report.count : "—"} today</div>
-          <div className="helper-text">MTD {report ? report.mtd : "—"} · earlier dispatches this month, plus today's ticks</div>
+          <div className="helper-text">MTD {report ? report.mtd : "—"} of {report ? report.monthlyTarget : monthlyTarget}</div>
         </div>
         <button
           type="button"

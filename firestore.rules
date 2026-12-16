@@ -219,6 +219,13 @@ service cloud.firestore {
       allow write: if isAdmin() || isProduction();
     }
 
+    // Monthly dispatch target. The scoreboard reads monthlyTarget (default 60
+    // when this doc is missing). Admin can change it; Production can read it.
+    match /settings/{docId} {
+      allow read: if isAdmin() || isProduction();
+      allow create, update, delete: if isAdmin();
+    }
+
     // Daily dispatch reports. The Cloud Function writes these with the Admin
     // SDK. Production and Admin can read them; nobody writes them from the app.
     match /dispatchReports/{reportId} {

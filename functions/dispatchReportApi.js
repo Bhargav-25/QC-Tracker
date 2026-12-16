@@ -2,9 +2,13 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import {
+  DEFAULT_MONTHLY_TARGET,
   DISPATCH_REPORTS,
+  DISPATCH_SETTINGS_COLLECTION,
+  DISPATCH_SETTINGS_DOC,
   assertSlackWebhook,
   composeDispatchReport,
+  monthlyTargetFromDoc,
   parseReportRequest,
   planDispatchPost,
   timestampMillis,
@@ -23,13 +27,13 @@ function stamp(data) {
   };
 }
 
-async function postToSlack(webhookUrl, text) {
+async function postToSlack(webhookUrl, message) {
   let response;
   try {
     response = await fetch(webhookUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text: message.text, blocks: message.blocks }),
       redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
@@ -90,19 +94,26 @@ export const postDispatchReport = onCall(
     const role = userSnap.exists ? String(userSnap.data()?.role || "") : "";
     const email = String(request.auth.token?.email || "").trim() || request.auth.uid;
 
-    const [machineSnap, orderSnap] = await Promise.all([
+    const [machineSnap, orderSnap, settingsSnap] = await Promise.all([
       db.collection("machines").get(),
       db.collection("orders").get(),
+      db.collection(DISPATCH_SETTINGS_COLLECTION).doc(DISPATCH_SETTINGS_DOC).get().catch((err) => {
+        console.error("dispatch report target unavailable", err?.name || "error");
+        return null;
+      }),
     ]);
     const machines = machineSnap.docs.map((snap) => ({ id: snap.id, ...snap.data() }));
     const orders = orderSnap.docs.map((snap) => ({ id: snap.id, ...snap.data() }));
+    const monthlyTarget = settingsSnap?.exists
+      ? monthlyTargetFromDoc(settingsSnap.data())
+      : DEFAULT_MONTHLY_TARGET;
     const report = composeDispatchReport({
       date: parsed.value.date,
       machines,
       orders,
       tickedGroups: parsed.value.groups,
       extraGroups: parsed.value.extraGroups,
-      pendingLines: parsed.value.pendingLines,
+      monthlyTarget,
     });
 
     const ref = db.collection(DISPATCH_REPORTS).doc(report.date);
@@ -148,7 +159,7 @@ export const postDispatchReport = onCall(
     }
 
     try {
-      await postToSlack(webhookUrl, report.text);
+      await postToSlack(webhookUrl, report);
     } catch (err) {
       if (decision.mode === "create") {
         await releaseClaim(db, ref, email).catch(() => {});
@@ -170,8 +181,10 @@ export const postDispatchReport = onCall(
         groups: report.groups,
         count: report.count,
         mtd: report.mtd,
+        monthlyTarget: report.monthlyTarget,
         extras: report.extras,
         text: report.text,
+        blocks: report.blocks,
         confirmedBy: email,
         postedAt: FieldValue.serverTimestamp(),
         reposted: decision.mode === "repost",

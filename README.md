@@ -769,35 +769,46 @@ assign and unassign checks as the order page: only an unassigned Packed
 machine, and an order that already has a machine has to be unassigned first.
 
 Tick the orders that actually went out. Extra group numbers are counted.
-Pending lines (orders going in the next day or so) are added under the report
-and are not counted. Month-to-date is the number of machines dispatched on
-other days of that calendar month, plus today's ticked and extra groups,
-without counting a group twice when that machine already left earlier in the
-month.
+Month-to-date is the number of machines dispatched on other days of that
+calendar month, plus today's ticked and extra groups, without counting a
+group twice when that machine already left earlier in the month. Free-text
+"waiting on a machine" notes are not posted.
 
-**Confirm & post report** shows the Slack message and asks before sending.
-The callable function `postDispatchReport` posts it. The webhook URL is the
-secret `SLACK_DISPATCH_REPORT_WEBHOOK` and is not in the app. The function
-then saves `dispatchReports/{YYYY-MM-DD}` with the date, groups, count, MTD,
-extras, who confirmed, and the posted time. A second post for that date is
-rejected. Admin can repost, which sends Slack again and replaces the saved
-document. A post that is still in progress, or that failed after Slack
-accepted it, blocks another try for two minutes so the message is not sent
-twice by accident.
+**Confirm & post report** shows the Slack scoreboard and asks before sending.
+The callable function `postDispatchReport` posts Block Kit plus a plain-text
+fallback. The webhook URL is the secret `SLACK_DISPATCH_REPORT_WEBHOOK` and
+is not in the app. The function then saves `dispatchReports/{YYYY-MM-DD}`
+with the date, groups, count, MTD, target, extras, who confirmed, and the
+posted time. A second post for that date is rejected. Admin can repost, which
+sends Slack again and replaces the saved document. A post that is still in
+progress, or that failed after Slack accepted it, blocks another try for two
+minutes so the message is not sent twice by accident.
 
-The message looks like this:
+The monthly target defaults to **60**. To change it without a code change,
+create or edit Firestore document `settings/dispatchReport` and set
+`monthlyTarget` to a number. Admin and Production can read it. If the
+document is missing, the scoreboard uses 60.
+
+The plain-text fallback (and the preview on the screen) looks like this.
+Slack also gets header, divider, and section blocks with the same words:
 
 ```
-Daily dispatch Report
+📦🚚 Dispatch Report · Wed 16 Dec 🗓️
 
-:date: Date: 16 December 2026
-:package: Devices Dispatched: 6
-:1234: Dispatch Group numbers: G1558 G1549 G1554 G1559 G1540 G1560
-:bar_chart: MTD Dispatches: 23
+Today: 6     MTD: 23     Target: 60
+▓▓▓▓▓▓▓▓░░░░░░░░░░░░  38%
+
+✅ X35M35 · 👤 Akhil Verma · 📍 Noida
+
+⏳ Tomorrow: G1600 Later Clinic
+🏭 Ready stock: 5 packed machines
 ```
 
-A pending line, when there is one, is added after that as
-`:hourglass: Pending: ...`.
+Tomorrow lists only orders whose shipping date is the next day and that
+already have a machine. It is left out when there are none. Ready stock is
+Packed machines with no group and no order, and the line is left out unless
+that count is greater than 3. `🎉 Target hit!` is added only when MTD is at
+least the target.
 
 The ops bot reads the saved report with the same `OPS_WRITE_API_KEY` as the
 other ops routes. Omit `date` to get today in IST.
@@ -848,10 +859,26 @@ Paste the webhook URL when prompted. Do not commit it, and do not put it in
 is not an `https://hooks.slack.com/` URL, the function refuses to post and
 does not write the report.
 
-3. Deploy the poster, the ops read route, and the rules:
+3. Deploy the poster and the rules. The scoreboard is built inside
+   `postDispatchReport`, so that function has to be deployed before the new
+   layout is what Slack receives. `firestore:rules` lets Production read
+   `settings/dispatchReport`. On Windows PowerShell, from
+   `C:\Users\bharg\Desktop\qc-tracker`, run each line on its own (do not join
+   them with `&&`):
 
 ```
-firebase deploy --only functions:postDispatchReport,functions:opsApi,firestore:rules
+$env:FUNCTIONS_DISCOVERY_TIMEOUT="90"
+npm.cmd install
+cd functions
+npm.cmd install
+cd ..
+firebase.cmd deploy --only "functions:postDispatchReport,firestore:rules"
+```
+
+The same deploy from a Mac or Linux shell is:
+
+```
+firebase deploy --only functions:postDispatchReport,firestore:rules
 ```
 
 `firestore.rules` lets Admin and Production read `dispatchReports`. Clients
