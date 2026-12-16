@@ -11,6 +11,7 @@ import {
 } from "./orderModel.js";
 import { currentCycleNumber, planRefurbComplete, planReturn } from "./machineCycle.js";
 import { computeStatus } from "../utils/status.js";
+import { parseReportDate, publicDispatchReport } from "./dispatchReport.js";
 
 // Ops write API. Kept out of machinesHttp.js and ordersHttp.js so the
 // read-only inventory API and the returns/refurb work can change on their
@@ -137,12 +138,13 @@ function decodeSegment(segment) {
   }
 }
 
-// `action` is lookup | machines | assign | dispatch | install | photos | return | refurbish | reset.
+// `action` is lookup | machines | dispatch-report | assign | dispatch | install | photos | return | refurbish | reset.
 // Reset is addressed by machine number only, so the machine being cleared is explicit.
 export function matchOpsRoute(urlPath) {
   const path = normalizeOpsPath(urlPath);
   const parts = path.split("/").filter(Boolean);
   if (parts.length === 1 && parts[0] === "machines") return { action: "machines" };
+  if (parts.length === 1 && parts[0] === "dispatch-reports") return { action: "dispatch-report" };
   if (parts.length >= 2 && parts[0] === "groups") {
     const groupNumber = normalizeGroupNumber(decodeSegment(parts[1]));
     if (parts.length === 2) return { action: "lookup", address: { type: "group", groupNumber } };
@@ -827,8 +829,14 @@ function resolveAddress(route, machines, order) {
 }
 
 function allowedMethod(action) {
-  if (action === "lookup" || action === "machines") return "GET";
+  if (action === "lookup" || action === "machines" || action === "dispatch-report") return "GET";
   return "POST";
+}
+
+function firstQuery(query, key) {
+  const value = query?.[key];
+  if (Array.isArray(value)) return value[0];
+  return value;
 }
 
 const OPS_MACHINE_LIST_DEFAULT_LIMIT = 200;
@@ -1765,6 +1773,7 @@ export function handleOpsHttp({
   order,
   now,
   maxPhotoBytes,
+  dispatchReport = null,
 }) {
   if (!keysMatch(expectedKey, presentedApiKey(headers))) {
     return {
@@ -1790,6 +1799,19 @@ export function handleOpsHttp({
     const parsed = parseOpsMachineQuery(query);
     if (parsed.error) return reject(400, parsed.error);
     return { status: 200, body: { ok: true, ...listOpsMachines(machines, orders, parsed) } };
+  }
+
+  if (route.action === "dispatch-report") {
+    const date = parseReportDate(firstQuery(query, "date"));
+    if (!date) return reject(400, "Pass date=YYYY-MM-DD.");
+    const report = publicDispatchReport(dispatchReport);
+    if (report && report.date && report.date !== date) {
+      return { status: 200, body: { ok: true, date, confirmed: false, report: null } };
+    }
+    return {
+      status: 200,
+      body: { ok: true, date, confirmed: Boolean(report), report: report || null },
+    };
   }
 
   if (route.action === "assign") {

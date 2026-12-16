@@ -397,6 +397,7 @@ a group number (`G338%2F9`).
 | POST | `/v1/machines/<machineNumber>/refurbish` | Mark refurbished and move the machine to Packed. |
 | POST | `/v1/groups/<groupNumber>/refurbish` | Same, by group number, while the group is still linked. |
 | POST | `/v1/machines/<machineNumber>/reset` | Undo a wrong link: clear dispatch, delivery, and installation, unlink the order, back to Packed. |
+| GET | `/v1/dispatch-reports?date=YYYY-MM-DD` | Read the confirmed daily dispatch report, if this date was posted. |
 
 Every other method is `405`. There is no delete. Assembly, QC, packing, and
 delivery are not edited in place. Return archives the current cycle,
@@ -750,6 +751,91 @@ openssl rand -hex 32
 firebase functions:secrets:set OPS_WRITE_API_KEY
 firebase deploy --only functions:opsApi
 ```
+
+### Daily dispatch report
+
+Admin and Production open **Dispatch report**. The date defaults to today in
+IST. The list is Please Ship orders that have not already left on another
+day (including ones with no machine yet), plus any order whose machine was
+dispatched on the chosen date. Each row shows the group, customer, city, the
+linked machine or "not linked", and the machine status. Orders whose machine
+was dispatched that day start ticked.
+
+Linking uses the same assign and unassign actions as the order page. Only an
+unassigned Packed machine can be linked. A machine already on another order
+has to be unassigned there first. To replace a link, unassign it, then link
+the right machine.
+
+Tick the orders that actually went out. Extra group numbers are counted with
+them. The pending box and the extra free-text lines are posted underneath and
+are not counted. MTD is the number of dispatches from the 1st of that month
+through the chosen date, including the groups ticked here. A group already
+counted on an earlier day is not counted again.
+
+**Confirm & post report** shows the Slack message and asks before sending.
+The browser does not call Slack. `postDispatchReport` (a callable function,
+signed-in Admin or Production) reads the incoming webhook from the secret
+`SLACK_DISPATCH_REPORT_WEBHOOK`, posts the text, and saves `dispatchReports/{YYYY-MM-DD}`
+with the date, groups, count, MTD, pending text, extra lines, who confirmed,
+and the posted time. A date that is already saved is rejected. Admin can
+repost, which sends another Slack message and replaces that document.
+Production cannot.
+
+The ops bot reads the same document with the ops write key. There is no new
+secret for the read. A missing or not-yet-posted date is `confirmed: false`.
+
+```
+GET /v1/dispatch-reports?date=2026-12-16
+X-API-Key: $OPS_WRITE_API_KEY
+```
+
+```
+200
+{
+  "ok": true,
+  "date": "2026-12-16",
+  "confirmed": true,
+  "report": {
+    "date": "2026-12-16",
+    "groups": ["G1558", "G1549", "G1554", "G1559", "G1540", "G1560"],
+    "count": 6,
+    "mtd": 23,
+    "pending": "",
+    "extras": [],
+    "extraGroups": [],
+    "confirmedBy": "ground@example.com",
+    "postedAt": "2026-12-16T14:30:00.000Z",
+    "text": "Daily dispatch Report\n\n:date: Date: 16 December 2026\n:package: Devices Dispatched: 6\n:1234: Dispatch Group numbers: G1558 G1549 G1554 G1559 G1540 G1560\n:bar_chart: MTD Dispatches: 23"
+  }
+}
+```
+
+Leave the webhook unset until you are ready. Create an incoming webhook for
+`#aroleap-fulfilment` (`C0BLTHXB6MQ`) in Slack, then store only that URL:
+
+```
+firebase functions:secrets:set SLACK_DISPATCH_REPORT_WEBHOOK
+firebase deploy --only functions:postDispatchReport,functions:opsApi,firestore:rules
+```
+
+The secret has to exist before `postDispatchReport` will deploy. The rules
+change lets Admin and Production read `dispatchReports`. Clients cannot write
+that collection. Deploy does not write orders, machines, or reports. Do not
+put the webhook URL in `.env`, GitHub, or the app.
+
+The posted message matches the fulfilment channel:
+
+```
+Daily dispatch Report
+
+:date: Date: 16 December 2026
+:package: Devices Dispatched: 6
+:1234: Dispatch Group numbers: G1558 G1549 G1554 G1559 G1540 G1560
+:bar_chart: MTD Dispatches: 23
+:hourglass_flowing_sand: Pending orders: G1531 Arbaz Ahmed (Suntikoppa)
+```
+
+The pending line is omitted when the box is empty.
 
 ### Machines API (inventory bot)
 
@@ -1184,6 +1270,12 @@ rules, and does not write to the live project.
     with a service account. Bhargav should review the 30 revivable defaults
     and the common / occasional frequency flags on the Parts page. Edits
     there are kept on the next seed unless `--force` is used.
+14. **Dispatch report.** Create a Slack incoming webhook for
+    `#aroleap-fulfilment` and store the URL only as
+    `SLACK_DISPATCH_REPORT_WEBHOOK` (see **Daily dispatch report**). Then
+    `firebase deploy --only functions:postDispatchReport,functions:opsApi,firestore:rules`.
+    That publishes the read rule for `dispatchReports` and the
+    `GET /v1/dispatch-reports` route. It does not write existing documents.
 
 `npm test` covers order status, the sheet row, import matching, the orders
 HTTP handler, the read-only machines API (auth, filters, status, and no

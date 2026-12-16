@@ -1066,6 +1066,140 @@ h4 {
   min-width: 140px;
 }
 
+/* ---------- Daily dispatch report ---------- */
+.dispatch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.dispatch-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.dispatch-row.is-ticked {
+  border-color: var(--amber-dim);
+}
+
+.dispatch-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px 4px -8px -10px;
+  flex-shrink: 0;
+}
+
+.dispatch-check input {
+  width: 26px;
+  height: 26px;
+  accent-color: var(--amber);
+}
+
+.dispatch-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.dispatch-top,
+.dispatch-meta,
+.dispatch-actions,
+.dispatch-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dispatch-top .status-tag,
+.dispatch-top .dispatch-unlinked {
+  margin-left: auto;
+}
+
+.dispatch-meta {
+  color: var(--paper-dim);
+  font-size: 13px;
+}
+
+.dispatch-actions {
+  margin-top: 4px;
+}
+
+.dispatch-actions .btn-ghost {
+  padding-left: 0;
+}
+
+.dispatch-linker {
+  margin-top: 10px;
+}
+
+.dispatch-banner {
+  margin-bottom: 14px;
+}
+
+.dispatch-summary {
+  margin-top: 8px;
+}
+
+.dispatch-error {
+  color: var(--rust);
+  margin: 8px 0;
+}
+
+.dispatch-notice {
+  color: var(--teal);
+  margin: 8px 0;
+}
+
+.report-preview {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.45;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 8px 0 0;
+}
+
+.report-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+.report-modal-card {
+  width: min(560px, 100%);
+  max-height: min(90vh, 720px);
+  overflow: auto;
+}
+
+.dispatch-modal-actions {
+  margin-top: 14px;
+  justify-content: flex-end;
+}
+
+@media (min-width: 821px) {
+  .report-modal {
+    align-items: center;
+  }
+}
+
 /* ============================================================
    Mobile layout — this app is mostly used on phones, so the
    sidebar collapses to a horizontal top bar, tables scroll
@@ -1226,6 +1360,17 @@ h4 {
   }
 
   .assign-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .dispatch-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dispatch-actions .btn,
+  .dispatch-modal-actions .btn {
     width: 100%;
     justify-content: center;
   }

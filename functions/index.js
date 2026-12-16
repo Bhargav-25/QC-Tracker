@@ -248,3 +248,7 @@ export const syncMachineToSheet = onDocumentWritten(
 // Dispatch, installation, return, and refurbish writes. Separate function and secret from `api`
 // and `machinesApi`, so those handlers can change without editing this one.
 export { opsApi } from "./opsApi.js";
+
+// Signed-in Admin / Production posts the daily dispatch report to Slack.
+// The webhook secret is only declared on this function.
+export { postDispatchReport } from "./dispatchReport.js";
