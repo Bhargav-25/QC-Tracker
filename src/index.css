@@ -1102,6 +1102,29 @@ h4 {
   margin-left: auto;
 }
 
+.dispatch-card-top .order-gn {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.dispatch-card .order-customer {
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+.dispatch-meta {
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+
+.dispatch-meta .order-machine {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
 .dispatch-check {
   display: inline-flex;
   align-items: center;
