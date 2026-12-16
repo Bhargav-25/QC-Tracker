@@ -11,6 +11,7 @@ import {
 } from "./orderModel.js";
 import { currentCycleNumber, planRefurbComplete, planReturn } from "./machineCycle.js";
 import { computeStatus } from "../utils/status.js";
+import { readDispatchReport } from "./dispatchReport.js";
 
 // Ops write API. Kept out of machinesHttp.js and ordersHttp.js so the
 // read-only inventory API and the returns/refurb work can change on their
@@ -137,11 +138,12 @@ function decodeSegment(segment) {
   }
 }
 
-// `action` is lookup | machines | assign | dispatch | install | photos | return | refurbish | reset.
+// `action` is lookup | machines | assign | dispatch | install | photos | return | refurbish | reset | dispatchReports.
 // Reset is addressed by machine number only, so the machine being cleared is explicit.
 export function matchOpsRoute(urlPath) {
   const path = normalizeOpsPath(urlPath);
   const parts = path.split("/").filter(Boolean);
+  if (parts.length === 1 && parts[0] === "dispatch-reports") return { action: "dispatchReports" };
   if (parts.length === 1 && parts[0] === "machines") return { action: "machines" };
   if (parts.length >= 2 && parts[0] === "groups") {
     const groupNumber = normalizeGroupNumber(decodeSegment(parts[1]));
@@ -827,7 +829,7 @@ function resolveAddress(route, machines, order) {
 }
 
 function allowedMethod(action) {
-  if (action === "lookup" || action === "machines") return "GET";
+  if (action === "lookup" || action === "machines" || action === "dispatchReports") return "GET";
   return "POST";
 }
 
@@ -1763,6 +1765,7 @@ export function handleOpsHttp({
   machines,
   orders,
   order,
+  dispatchReport = null,
   now,
   maxPhotoBytes,
 }) {
@@ -1790,6 +1793,11 @@ export function handleOpsHttp({
     const parsed = parseOpsMachineQuery(query);
     if (parsed.error) return reject(400, parsed.error);
     return { status: 200, body: { ok: true, ...listOpsMachines(machines, orders, parsed) } };
+  }
+
+  if (route.action === "dispatchReports") {
+    const clock = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+    return readDispatchReport({ query, report: dispatchReport, now: clock });
   }
 
   if (route.action === "assign") {

@@ -7,6 +7,7 @@ const NAV_BY_ROLE = {
     { to: "/", label: "Dashboard", end: true },
     { to: "/machines", label: "Machines" },
     { to: "/orders", label: "Orders" },
+    { to: "/dispatch-report", label: "Dispatch Report" },
     { to: "/machine/new", label: "Add Machine" },
     { to: "/stand-inventory", label: "Stand Inventory" },
     { to: "/parts", label: "Parts" },
@@ -20,6 +21,7 @@ const NAV_BY_ROLE = {
   [ROLES.PRODUCTION]: [
     { to: "/machines", label: "Machines", end: true },
     { to: "/orders", label: "Orders" },
+    { to: "/dispatch-report", label: "Dispatch Report" },
     { to: "/machine/new", label: "Add Machine" },
     { to: "/stand-inventory", label: "Stand Inventory" },
     { to: "/parts", label: "Parts" },

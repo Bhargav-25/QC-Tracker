@@ -12,6 +12,7 @@ service cloud.firestore {
     function isProduction() { return isSignedIn() && myRole() == 'Production'; }
     function isInstallation() { return isSignedIn() && myRole() == 'Installation'; }
     function isSales() { return isSignedIn() && myRole() == 'Sales'; }
+    function isDashboard() { return isSignedIn() && myRole() == 'Dashboard'; }
 
     function orderStatusOk(s) {
       return s == 'Pause Shipment' || s == 'Please Ship' || s == 'Cancelled';
@@ -216,6 +217,13 @@ service cloud.firestore {
     match /inventory/{docId} {
       allow read: if isSignedIn();
       allow write: if isAdmin() || isProduction();
+    }
+
+    // Daily dispatch reports. The Cloud Function writes these with the Admin
+    // SDK. Production and Admin can read them; nobody writes them from the app.
+    match /dispatchReports/{reportId} {
+      allow read: if isAdmin() || isProduction();
+      allow create, update, delete: if false;
     }
 
     // Append-only audit trail: any signed-in user can add an entry (that's

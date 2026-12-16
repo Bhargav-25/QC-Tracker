@@ -1066,6 +1066,185 @@ h4 {
   min-width: 140px;
 }
 
+/* ---------- Daily dispatch report ---------- */
+.dispatch-wrap {
+  padding-bottom: 96px;
+}
+
+.dispatch-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.dispatch-card.ticked {
+  border-color: var(--amber-dim);
+}
+
+.dispatch-card-top,
+.dispatch-meta,
+.dispatch-add,
+.dispatch-chips,
+.modal-actions,
+.dispatch-notes li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dispatch-card-top {
+  flex-wrap: wrap;
+}
+
+.dispatch-card-top .status-tag,
+.dispatch-meta .order-machine {
+  margin-left: auto;
+}
+
+.dispatch-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dispatch-check input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--amber);
+}
+
+.dispatch-meta {
+  color: var(--paper-dim);
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.dispatch-link-btn {
+  margin-top: 8px;
+  min-height: 44px;
+}
+
+.dispatch-picker {
+  margin-top: 10px;
+}
+
+.dispatch-extra {
+  margin-top: 14px;
+}
+
+.dispatch-add {
+  flex-wrap: wrap;
+}
+
+.dispatch-add input {
+  flex: 1;
+  min-width: 140px;
+}
+
+.dispatch-chips {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.dispatch-notes {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.dispatch-notes li {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.dispatch-posted {
+  margin-bottom: 14px;
+}
+
+.report-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.report-bar-count {
+  font-family: var(--font-display);
+  font-size: 22px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.report-preview {
+  margin: 0;
+  padding: 12px;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(10, 11, 13, 0.72);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+.modal {
+  width: min(560px, 100%);
+  max-height: min(92vh, 760px);
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 16px 16px;
+}
+
+.modal h2 {
+  font-size: 22px;
+  margin: 4px 0 10px;
+}
+
+.modal-actions {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.modal-actions .btn {
+  min-height: 44px;
+}
+
+@media (min-width: 821px) {
+  .modal-backdrop {
+    align-items: center;
+  }
+}
+
 /* ============================================================
    Mobile layout — this app is mostly used on phones, so the
    sidebar collapses to a horizontal top bar, tables scroll
@@ -1228,5 +1407,26 @@ h4 {
   .assign-btn {
     width: 100%;
     justify-content: center;
+  }
+
+  .report-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .report-bar .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .dispatch-add {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dispatch-notes li {
+    align-items: flex-start;
+    flex-wrap: wrap;
   }
 }
