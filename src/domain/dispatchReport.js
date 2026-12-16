@@ -12,6 +12,13 @@ import { computeStatus } from "../utils/status.js";
 // second post for that day has to go through the admin repost path.
 export const DISPATCH_REPORTS = "dispatchReports";
 
+// Monthly target lives at settings/dispatchReport.monthlyTarget. Missing or
+// invalid values use this default so a post still goes out.
+export const DISPATCH_SETTINGS_COLLECTION = "settings";
+export const DISPATCH_SETTINGS_DOC = "dispatchReport";
+export const DEFAULT_MONTHLY_TARGET = 60;
+export const SCOREBOARD_BAR_WIDTH = 20;
+
 export const MAX_GROUPS = 80;
 export const MAX_PENDING_LINES = 8;
 export const MAX_PENDING_LENGTH = 300;
@@ -201,48 +208,248 @@ function overlapCount(groups, prior, orders, machines) {
   return overlap;
 }
 
-export function formatDispatchReport({ date, groups, count, mtd, pendingLines }) {
-  const list = groups?.length ? groups.join(" ") : "—";
-  const lines = [
-    "Daily dispatch Report",
-    "",
-    `:date: Date: ${formatReportDate(date)}`,
-    `:package: Devices Dispatched: ${count}`,
-    `:1234: Dispatch Group numbers: ${list}`,
-    `:bar_chart: MTD Dispatches: ${mtd}`,
-  ];
-  for (const line of pendingLines || []) {
-    lines.push(`:hourglass: Pending: ${line}`);
-  }
-  return lines.join("\n");
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function normalizeMonthlyTarget(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0 || number > 10000) return DEFAULT_MONTHLY_TARGET;
+  return Math.round(number);
 }
 
-// `groups` in the result is everything counted today: ticked rows, then extra
-// group numbers. Pending lines are stored and appended, and are not counted.
-export function composeDispatchReport({ date, machines, orders, tickedGroups, extraGroups, pendingLines }) {
+export function monthlyTargetFromDoc(data) {
+  if (!data || data.monthlyTarget == null || data.monthlyTarget === "") return DEFAULT_MONTHLY_TARGET;
+  return normalizeMonthlyTarget(data.monthlyTarget);
+}
+
+export function addIsoDays(iso, days) {
+  const parsed = parseIsoDate(iso);
+  if (!parsed) return "";
+  const year = Number(parsed.slice(0, 4));
+  const month = Number(parsed.slice(5, 7));
+  const day = Number(parsed.slice(8, 10));
+  const utc = new Date(Date.UTC(year, month - 1, day + days));
+  const y = utc.getUTCFullYear();
+  const m = String(utc.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(utc.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function formatScoreboardHeader(iso) {
+  const parsed = parseIsoDate(iso);
+  if (!parsed) return "📦🚚 Dispatch Report 🗓️";
+  const month = Number(parsed.slice(5, 7));
+  const day = Number(parsed.slice(8, 10));
+  const utc = new Date(Date.UTC(Number(parsed.slice(0, 4)), month - 1, day));
+  return `📦🚚 Dispatch Report · ${WEEKDAYS[utc.getUTCDay()]} ${day} ${MONTHS[month - 1]} 🗓️`;
+}
+
+// 20 blocks. Nearest block, percent rounded. The bar stops at full; the percent does not.
+export function scoreboardProgress(mtd, target) {
+  const goal = normalizeMonthlyTarget(target);
+  const ratio = goal > 0 ? mtd / goal : 0;
+  const percent = Math.round(ratio * 100);
+  let filled = Math.round(ratio * SCOREBOARD_BAR_WIDTH);
+  if (!Number.isFinite(filled) || filled < 0) filled = 0;
+  if (filled > SCOREBOARD_BAR_WIDTH) filled = SCOREBOARD_BAR_WIDTH;
+  const bar = `${"▓".repeat(filled)}${"░".repeat(SCOREBOARD_BAR_WIDTH - filled)}`;
+  return {
+    percent,
+    filled,
+    barLine: `${bar}  ${percent}%`,
+  };
+}
+
+export function formatScoreLine(count, mtd, target) {
+  return `Today: ${count}     MTD: ${mtd}     Target: ${target}`;
+}
+
+function findOrder(orders, group) {
+  return (orders || []).find((item) => cleanGroupToken(String(item?.groupNumber || "")) === group) || null;
+}
+
+function machineForGroup(group, order, machines) {
+  const linked = order ? machineForOrder(order, machines) : null;
+  if (linked) return linked;
+  return (machines || []).find((machine) => cleanGroupToken(String(machine?.groupNumber || "")) === group) || null;
+}
+
+function plainLabel(value) {
+  const text = String(value || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  return text || "—";
+}
+
+export function dispatchMachineLines(groups, orders, machines) {
+  return (groups || []).map((group) => {
+    const order = findOrder(orders, group);
+    const machine = machineForGroup(group, order, machines);
+    const machineNumber = plainLabel(machine?.machineNumber || order?.machineNumber || group);
+    const customer = plainLabel(order?.customer);
+    const city = plainLabel(order?.city);
+    return `✅ ${machineNumber} · 👤 ${customer} · 📍 ${city}`;
+  });
+}
+
+function orderHasMachine(order, machine) {
+  return Boolean(machine || String(order?.machineId || "").trim() || String(order?.machineNumber || "").trim());
+}
+
+// Linked orders whose shipping date is the next calendar day. Unlinked orders
+// stay off this line, and so does anything already counted in today's report.
+export function tomorrowShipments({ date, orders, machines, excludeGroups }) {
+  const next = addIsoDays(date, 1);
+  const skip = new Set(excludeGroups || []);
+  const rows = [];
+  const seen = new Set();
+  if (!next) return rows;
+  for (const order of orders || []) {
+    const group = cleanGroupToken(String(order?.groupNumber || ""));
+    if (!group || seen.has(group) || skip.has(group)) continue;
+    if (isCancelled(order) || shippingDay(order) !== next) continue;
+    const machine = machineForOrder(order, machines);
+    if (!orderHasMachine(order, machine)) continue;
+    const dispatchedOn = machineDispatchDate(machine);
+    if (dispatchedOn) continue;
+    if (machine && SHIPPED.has(computeStatus(machine))) continue;
+    if (!machine && SHIPPED.has(order?.fulfillmentStatus)) continue;
+    seen.add(group);
+    rows.push({ group, customer: String(order.customer || "").replace(/\s+/g, " ").trim() });
+  }
+  rows.sort((a, b) => a.group.localeCompare(b.group, undefined, { numeric: true }));
+  return rows;
+}
+
+export function formatTomorrowLine(rows) {
+  if (!rows?.length) return "";
+  const parts = rows.map((row) => (row.customer ? `${row.group} ${row.customer}` : row.group));
+  return `⏳ Tomorrow: ${parts.join(", ")}`;
+}
+
+// Packed machines that are not on an order and have no group number.
+export function readyStockCount(machines, orders) {
+  const linkedIds = new Set();
+  const linkedNumbers = new Set();
+  for (const order of orders || []) {
+    if (order?.machineId) linkedIds.add(order.machineId);
+    const number = String(order?.machineNumber || "").trim();
+    if (number) linkedNumbers.add(number);
+  }
+  const seen = new Set();
+  let count = 0;
+  for (const machine of machines || []) {
+    if (!machine?.id || seen.has(machine.id)) continue;
+    seen.add(machine.id);
+    if (computeStatus(machine) !== STATUS.PACKED) continue;
+    if (cleanGroupToken(String(machine.groupNumber || ""))) continue;
+    if (linkedIds.has(machine.id)) continue;
+    if (machine.machineNumber && linkedNumbers.has(machine.machineNumber)) continue;
+    count += 1;
+  }
+  return count;
+}
+
+export function formatReadyStockLine(count) {
+  if (!(count > 3)) return "";
+  return `🏭 Ready stock: ${count} packed machines`;
+}
+
+export function formatTargetHitLine(mtd, target) {
+  if (target > 0 && mtd >= target) return "🎉 Target hit!";
+  return "";
+}
+
+function slackMrkdwn(text) {
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+const SLACK_SECTION_LIMIT = 2900;
+
+function chunkLines(lines) {
+  const chunks = [];
+  let current = [];
+  let size = 0;
+  for (const line of lines) {
+    const next = size + line.length + (current.length ? 1 : 0);
+    if (current.length && next > SLACK_SECTION_LIMIT) {
+      chunks.push(current.join("\n"));
+      current = [line];
+      size = line.length;
+    } else {
+      current.push(line);
+      size = next;
+    }
+  }
+  if (current.length) chunks.push(current.join("\n"));
+  return chunks;
+}
+
+export function scoreboardBlocks({ header, scoreLine, barLine, machineLines, footerLines }) {
+  const blocks = [
+    { type: "header", text: { type: "plain_text", text: header, emoji: true } },
+    { type: "divider" },
+    { type: "section", text: { type: "mrkdwn", text: slackMrkdwn(`${scoreLine}\n${barLine}`) } },
+  ];
+  if (machineLines.length) {
+    blocks.push({ type: "divider" });
+    for (const chunk of chunkLines(machineLines)) {
+      blocks.push({ type: "section", text: { type: "mrkdwn", text: slackMrkdwn(chunk) } });
+    }
+  }
+  if (footerLines.length) {
+    blocks.push({ type: "divider" });
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: slackMrkdwn(footerLines.join("\n")) } });
+  }
+  return blocks;
+}
+
+export function formatScoreboardText({ header, scoreLine, barLine, machineLines, footerLines }) {
+  const parts = [header, "", scoreLine, barLine];
+  if (machineLines.length) parts.push("", ...machineLines);
+  if (footerLines.length) parts.push("", ...footerLines);
+  return parts.join("\n");
+}
+
+// `groups` is everything counted today: ticked rows, then extra group numbers.
+// Free-text pending lines are not part of the scoreboard.
+export function composeDispatchReport({ date, machines, orders, tickedGroups, extraGroups, monthlyTarget }) {
   if (!parseIsoDate(date)) {
     throw new Error("composeDispatchReport requires a YYYY-MM-DD date.");
   }
   const ticked = dedupeGroups(tickedGroups);
   const extras = dedupeGroups(extraGroups).filter((group) => !ticked.includes(group));
   const groups = [...ticked, ...extras];
-  const pending = [];
-  for (const line of pendingLines || []) {
-    const text = String(line || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
-    if (text) pending.push(text);
-  }
   const prior = priorMonthDispatches(machines, date);
   const overlap = overlapCount(groups, prior, orders, machines);
   const count = groups.length;
   const mtd = prior.count + count - overlap;
-  const text = formatDispatchReport({ date, groups, count, mtd, pendingLines: pending });
+  const target = normalizeMonthlyTarget(monthlyTarget);
+  const header = formatScoreboardHeader(date);
+  const scoreLine = formatScoreLine(count, mtd, target);
+  const { barLine, percent } = scoreboardProgress(mtd, target);
+  const machineLines = dispatchMachineLines(groups, orders, machines);
+  const tomorrow = tomorrowShipments({ date, orders, machines, excludeGroups: groups });
+  const readyStock = readyStockCount(machines, orders);
+  const footerLines = [
+    formatTomorrowLine(tomorrow),
+    formatReadyStockLine(readyStock),
+    formatTargetHitLine(mtd, target),
+  ].filter(Boolean);
+  const text = formatScoreboardText({ header, scoreLine, barLine, machineLines, footerLines });
+  const blocks = scoreboardBlocks({ header, scoreLine, barLine, machineLines, footerLines });
   return {
     date,
     groups,
     count,
     mtd,
-    extras: { groups: extras, pending },
+    monthlyTarget: target,
+    percent,
+    readyStock,
+    tomorrow,
+    extras: { groups: extras, pending: [] },
+    machineLines,
+    footerLines,
     text,
+    blocks,
   };
 }
 
