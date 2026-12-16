@@ -8,6 +8,14 @@ export function canAssignOrderMachine(role) {
   return role === ROLES.ADMIN || role === ROLES.PRODUCTION;
 }
 
+export function canConfirmDispatchReport(role) {
+  return role === ROLES.ADMIN || role === ROLES.PRODUCTION;
+}
+
+export function canRepostDispatchReport(role) {
+  return role === ROLES.ADMIN;
+}
+
 export function canOpenMachine(role) {
   return role === ROLES.ADMIN || role === ROLES.PRODUCTION || role === ROLES.INSTALLATION;
 }

@@ -5,6 +5,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { keysMatch, presentedApiKey } from "../src/domain/apiKey.js";
 import { groupNumberToId, isSafeGroupId, normalizeGroupNumber } from "../src/domain/orderModel.js";
+import { parseReportDate } from "../src/domain/dispatchReport.js";
 import {
   OPS_ACTOR,
   OPS_AUDIT_ACTOR,
@@ -398,7 +399,19 @@ export const opsApi = onRequest(
       let machines = [];
       let orders = [];
       let order = null;
-      if (route.action === "machines" || route.action === "assign") {
+      let dispatchReport = null;
+      if (route.action === "dispatch-report") {
+        const rawDate = Array.isArray(req.query?.date) ? req.query.date[0] : req.query?.date;
+        const date = parseReportDate(rawDate);
+        if (date) {
+          const snap = await db.collection("dispatchReports").doc(date).get();
+          if (snap.exists) {
+            const data = snap.data() || {};
+            const postedAt = data.postedAt?.toDate ? data.postedAt.toDate().toISOString() : null;
+            dispatchReport = { ...data, postedAt };
+          }
+        }
+      } else if (route.action === "machines" || route.action === "assign") {
         const loaded = await loadInventory(db);
         machines = loaded.machines;
         orders = loaded.orders;
@@ -422,6 +435,7 @@ export const opsApi = onRequest(
         machines,
         orders,
         order,
+        dispatchReport,
       });
       if (result.allow) res.setHeader("Allow", result.allow);
 

@@ -14,11 +14,13 @@ import AuditLog from "./pages/AuditLog.jsx";
 import DuplicateMachines from "./pages/DuplicateMachines.jsx";
 import OrdersList from "./pages/OrdersList.jsx";
 import OrderDetail from "./pages/OrderDetail.jsx";
+import DispatchReport from "./pages/DispatchReport.jsx";
 import PartsPage from "./pages/PartsPage.jsx";
 import ReviveQueuePage from "./pages/ReviveQueuePage.jsx";
 import { subscribeToPartCounts, subscribeToParts, subscribeToReviveQueue } from "./utils/partsApi";
 import { subscribeToMachines } from "./utils/machinesApi";
 import { subscribeToOrders } from "./utils/ordersApi";
+import { subscribeToDispatchReports } from "./utils/dispatchReportsApi";
 import { subscribeToStandInventory } from "./utils/inventoryApi";
 import { subscribeToTickets } from "./utils/ticketsApi";
 import { missingPackingItems, isWarrantyExpiringSoon } from "./utils/status";
@@ -57,6 +59,8 @@ export default function App() {
   const [allUsers, setAllUsers] = useState([]);
   const [orders, setOrders] = useState([]);
   const [ordersError, setOrdersError] = useState(null);
+  const [dispatchReports, setDispatchReports] = useState([]);
+  const [dispatchReportsError, setDispatchReportsError] = useState(null);
   const [parts, setParts] = useState([]);
   const [partsError, setPartsError] = useState(null);
   const [reviveQueue, setReviveQueue] = useState([]);
@@ -146,6 +150,21 @@ export default function App() {
     return subscribeToPartCounts(
       (data) => setPartCounts(data || { reviveQueueCount: 0 }),
       () => setPartCounts({ reviveQueueCount: 0 })
+    );
+  }, [authUser, roleDoc]);
+
+  // Reports failing (for example before the new rules are published) must not
+  // take down machines or orders.
+  useEffect(() => {
+    if (!authUser) return;
+    const role = roleDoc?.role;
+    if (role !== ROLES.ADMIN && role !== ROLES.PRODUCTION) return;
+    return subscribeToDispatchReports(
+      (data) => {
+        setDispatchReports(data);
+        setDispatchReportsError(null);
+      },
+      (err) => setDispatchReportsError(err)
     );
   }, [authUser, roleDoc]);
 
@@ -270,6 +289,21 @@ export default function App() {
           element={
             <Gate role={role} allow={[ROLES.ADMIN, ROLES.SALES, ROLES.PRODUCTION]}>
               <OrdersList orders={orders} machines={machines} role={role} ordersError={ordersError} />
+            </Gate>
+          }
+        />
+        <Route
+          path="/dispatch-report"
+          element={
+            <Gate role={role} allow={[ROLES.ADMIN, ROLES.PRODUCTION]}>
+              <DispatchReport
+                orders={orders}
+                machines={machines}
+                reports={dispatchReports}
+                reportsError={dispatchReportsError}
+                role={role}
+                currentUserEmail={authUser.email}
+              />
             </Gate>
           }
         />

@@ -13,7 +13,7 @@ import {
 import { db } from "../firebase";
 import { logAction } from "./auditApi";
 import { computeStatus } from "./status.js";
-import { STATUS } from "../constants.js";
+import { assignBlockReason } from "../domain/dispatchReport.js";
 import {
   FULFILLMENT_STATUSES,
   blankOrder,
@@ -110,20 +110,11 @@ export async function assignMachineToOrder({ order, machine, userEmail }) {
   await runTransaction(async (tx) => {
     const orderSnap = await tx.get(orderRef);
     const machineSnap = await tx.get(machineRef);
-    if (!orderSnap.exists()) throw new Error("That order no longer exists.");
-    if (!machineSnap.exists()) throw new Error("That machine no longer exists.");
-    const orderData = orderSnap.data();
-    const machineData = machineSnap.data();
-    if (orderData.machineId && orderData.machineId !== machine.id) {
-      throw new Error(`This order already has machine ${orderData.machineNumber || orderData.machineId}. Unassign it first.`);
-    }
-    if (machineData.groupNumber && machineData.groupNumber !== order.groupNumber) {
-      throw new Error(`${machineData.machineNumber} is already assigned to ${machineData.groupNumber}.`);
-    }
-    const status = computeStatus({ id: machine.id, ...machineData });
-    if (status !== STATUS.PACKED) {
-      throw new Error("Only a Packed machine can be assigned to an order.");
-    }
+    const orderData = orderSnap.exists() ? { id: orderSnap.id, ...orderSnap.data() } : null;
+    const machineData = machineSnap.exists() ? { id: machine.id, ...machineSnap.data() } : null;
+    const reason = assignBlockReason({ order: orderData, machine: machineData });
+    if (reason) throw new Error(reason);
+    const status = computeStatus(machineData);
     tx.update(machineRef, {
       groupNumber: order.groupNumber,
       updatedAt: serverTimestamp(),

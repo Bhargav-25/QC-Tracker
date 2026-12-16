@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Route, Routes } from "react-router-dom";
 import Layout from "../components/Layout.jsx";
 import OrdersList from "../pages/OrdersList.jsx";
@@ -8,6 +9,9 @@ import PartsPage from "../pages/PartsPage.jsx";
 import ReviveQueuePage from "../pages/ReviveQueuePage.jsx";
 import AuditLog from "../pages/AuditLog.jsx";
 import { ROLES, emptyResistanceRows } from "../constants.js";
+import { assignBlockReason, composeDispatchReport } from "../domain/dispatchReport.js";
+import { computeStatus } from "../utils/status.js";
+import DispatchReport from "../pages/DispatchReport.jsx";
 import { previewParts, previewQueue, previewReturnMachines } from "./refurbSample.js";
 
 // Dev-only sample screens. main.jsx loads this only when import.meta.env.DEV
@@ -53,6 +57,16 @@ const machines = [
     delivery: { delivered: false },
     installation: { installed: false },
     sectionMeta: { finalPacking: { updatedAt: stamp("2026-10-23") } },
+  },
+  {
+    id: "m35",
+    machineNumber: "X35M35",
+    groupNumber: "G1558",
+    finalPacking: packed,
+    dispatch: { dispatched: false, date: "", comment: "", includeStand: false },
+    delivery: { delivered: false },
+    installation: { installed: false },
+    sectionMeta: { finalPacking: { updatedAt: stamp("2026-10-21") } },
   },
   {
     id: "m48",
@@ -160,6 +174,19 @@ const orders = [
     glassMetal: "Metal",
     machineId: "",
     machineNumber: "",
+  },
+  {
+    id: "G1558",
+    groupNumber: "G1558",
+    status: "Please Ship",
+    payment: "Paid",
+    orderDate: "2026-10-21",
+    customer: "Meera Iyer",
+    city: "Bengaluru",
+    contact: "9845011122",
+    machineId: "m35",
+    machineNumber: "X35M35",
+    fulfillmentStatus: "Packed",
   },
   {
     id: "G1446",
@@ -346,9 +373,104 @@ function auditLog() {
 }
 
 export default function PreviewApp() {
+  const [dispatchOrders, setDispatchOrders] = useState(orders);
+  const [dispatchMachines, setDispatchMachines] = useState(machines);
+  const [dispatchReports, setDispatchReports] = useState([]);
+
+  function assignPreview({ order, machine }) {
+    const reason = assignBlockReason({ order, machine });
+    if (reason) throw new Error(reason);
+    const status = computeStatus(machine);
+    setDispatchMachines((prev) =>
+      prev.map((item) => (item.id === machine.id ? { ...item, groupNumber: order.groupNumber } : item))
+    );
+    setDispatchOrders((prev) =>
+      prev.map((item) =>
+        item.groupNumber === order.groupNumber
+          ? { ...item, machineId: machine.id, machineNumber: machine.machineNumber, fulfillmentStatus: status }
+          : item
+      )
+    );
+  }
+
+  function unassignPreview({ order, machine }) {
+    setDispatchMachines((prev) =>
+      prev.map((item) =>
+        machine?.id && item.id === machine.id && item.groupNumber === order.groupNumber
+          ? { ...item, groupNumber: "" }
+          : item
+      )
+    );
+    setDispatchOrders((prev) =>
+      prev.map((item) =>
+        item.groupNumber === order.groupNumber
+          ? { ...item, machineId: "", machineNumber: "", fulfillmentStatus: "" }
+          : item
+      )
+    );
+  }
+
+  async function postPreview(payload) {
+    const composed = composeDispatchReport({
+      date: payload.date,
+      tickedGroups: payload.tickedGroups,
+      extraGroups: payload.extraGroups,
+      pending: payload.pending,
+      extras: payload.extras,
+      orders: dispatchOrders,
+      machines: dispatchMachines,
+      reports: dispatchReports,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    const report = {
+      id: payload.date,
+      date: payload.date,
+      ...composed.report,
+      tickedGroups: composed.tickedGroups,
+      extraGroups: composed.extraGroups,
+      posted: true,
+      confirmedBy: "production@example.com",
+      postedAt: new Date().toISOString(),
+    };
+    setDispatchReports((prev) => [...prev.filter((item) => item.date !== payload.date), report]);
+    return { ok: true, repost: Boolean(payload.repost) };
+  }
+
   return (
     <Layout role={ROLES.ADMIN} userEmail="production@example.com" missingCount={0}>
       <Routes>
+        <Route
+          path="/dispatch-report"
+          element={
+            <DispatchReport
+              orders={dispatchOrders}
+              machines={dispatchMachines}
+              reports={dispatchReports}
+              role={ROLES.ADMIN}
+              currentUserEmail="production@example.com"
+              initialDate="2026-10-21"
+              onAssign={assignPreview}
+              onUnassign={unassignPreview}
+              onPost={postPreview}
+            />
+          }
+        />
+        <Route
+          path="/__preview/dispatch"
+          element={
+            <DispatchReport
+              orders={dispatchOrders}
+              machines={dispatchMachines}
+              reports={dispatchReports}
+              role={ROLES.ADMIN}
+              currentUserEmail="production@example.com"
+              initialDate="2026-10-21"
+              onAssign={assignPreview}
+              onUnassign={unassignPreview}
+              onPost={postPreview}
+            />
+          }
+        />
         <Route path="/__preview/orders" element={ordersList()} />
         <Route path="/__preview/orders/new" element={orderDetail(true)} />
         <Route path="/__preview/orders/:groupNumber" element={orderDetail()} />
