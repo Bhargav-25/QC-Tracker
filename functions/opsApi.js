@@ -21,6 +21,7 @@ import {
   planOpsReturn,
   selectOpsMachine,
 } from "../src/domain/opsHttp.js";
+import { DISPATCH_REPORTS, requestedReportDate } from "../src/domain/dispatchReport.js";
 
 // This function's only secret is the ops write key. The orders secret and the
 // machines read secret are not declared here, so they cannot authorize a call.
@@ -31,6 +32,21 @@ const AUTH_ERROR = "Missing or invalid API key. Send X-API-Key or Authorization:
 
 function docData(snap) {
   return { id: snap.id, ...snap.data() };
+}
+
+function serializeStamp(value) {
+  if (value && typeof value.toDate === "function") return value.toDate().toISOString();
+  return value ?? null;
+}
+
+function serializeDispatchReport(snap) {
+  if (!snap.exists) return null;
+  const data = snap.data() || {};
+  return {
+    ...data,
+    postedAt: serializeStamp(data.postedAt),
+    claimedAt: serializeStamp(data.claimedAt),
+  };
 }
 
 function jsonBody(req) {
@@ -398,7 +414,14 @@ export const opsApi = onRequest(
       let machines = [];
       let orders = [];
       let order = null;
-      if (route.action === "machines" || route.action === "assign") {
+      let dispatchReport = null;
+      if (route.action === "dispatchReports") {
+        const requested = requestedReportDate(req.query);
+        if (requested.date) {
+          const snap = await db.collection(DISPATCH_REPORTS).doc(requested.date).get();
+          dispatchReport = serializeDispatchReport(snap);
+        }
+      } else if (route.action === "machines" || route.action === "assign") {
         const loaded = await loadInventory(db);
         machines = loaded.machines;
         orders = loaded.orders;
@@ -422,6 +445,7 @@ export const opsApi = onRequest(
         machines,
         orders,
         order,
+        dispatchReport,
       });
       if (result.allow) res.setHeader("Allow", result.allow);
 

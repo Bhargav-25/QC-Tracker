@@ -131,12 +131,13 @@ be reused almost as-is in a React Native app with the same Firebase project
 
 The app now requires sign-in, with five roles that see different things:
 
-- **Admin** — full access to everything, including orders, Manage Users and
-  the global Maintenance page.
+- **Admin** — full access to everything, including orders, the daily dispatch
+  report (including a repost), Manage Users and the global Maintenance page.
 - **Production** — Machines list, Orders (assign a Packed machine, not edit
-  the customer), Add Machine, Stand Inventory, Notifications, and (inside a
-  machine) Resistance, Temperature, Photos, Packing Checklist, Final Packing,
-  and Dispatch.
+  the customer), the daily dispatch report (confirm and post, not repost),
+  Add Machine, Stand Inventory, Notifications, and (inside a machine)
+  Resistance, Temperature, Photos, Packing Checklist, Final Packing, and
+  Dispatch.
 - **Installation** — a filtered Machines list (machines ready for them, plus
   ones they've already installed) and, inside a machine, only the Delivery
   and Installation tabs. Installation photos automatically capture GPS
@@ -397,6 +398,7 @@ a group number (`G338%2F9`).
 | POST | `/v1/machines/<machineNumber>/refurbish` | Mark refurbished and move the machine to Packed. |
 | POST | `/v1/groups/<groupNumber>/refurbish` | Same, by group number, while the group is still linked. |
 | POST | `/v1/machines/<machineNumber>/reset` | Undo a wrong link: clear dispatch, delivery, and installation, unlink the order, back to Packed. |
+| GET | `/v1/dispatch-reports?date=YYYY-MM-DD` | Whether that day's dispatch report was confirmed, and the saved report. |
 
 Every other method is `405`. There is no delete. Assembly, QC, packing, and
 delivery are not edited in place. Return archives the current cycle,
@@ -750,6 +752,117 @@ openssl rand -hex 32
 firebase functions:secrets:set OPS_WRITE_API_KEY
 firebase deploy --only functions:opsApi
 ```
+
+### Daily dispatch report
+
+Production and Admin open **Dispatch Report**. The date defaults to today in
+India (IST). The list is:
+
+- orders still on **Please Ship** that have not already left (no dispatched,
+  delivered, or installed machine), shown for today, and also on another date
+  when that order's shipping date is the date you picked
+- plus orders whose linked machine was dispatched on the date you picked
+
+Each row shows the group, customer, city, the linked machine or "not linked",
+and the machine status. **Link a machine** / **Change link** uses the same
+assign and unassign checks as the order page: only an unassigned Packed
+machine, and an order that already has a machine has to be unassigned first.
+
+Tick the orders that actually went out. Extra group numbers are counted.
+Pending lines (orders going in the next day or so) are added under the report
+and are not counted. Month-to-date is the number of machines dispatched on
+other days of that calendar month, plus today's ticked and extra groups,
+without counting a group twice when that machine already left earlier in the
+month.
+
+**Confirm & post report** shows the Slack message and asks before sending.
+The callable function `postDispatchReport` posts it. The webhook URL is the
+secret `SLACK_DISPATCH_REPORT_WEBHOOK` and is not in the app. The function
+then saves `dispatchReports/{YYYY-MM-DD}` with the date, groups, count, MTD,
+extras, who confirmed, and the posted time. A second post for that date is
+rejected. Admin can repost, which sends Slack again and replaces the saved
+document. A post that is still in progress, or that failed after Slack
+accepted it, blocks another try for two minutes so the message is not sent
+twice by accident.
+
+The message looks like this:
+
+```
+Daily dispatch Report
+
+:date: Date: 16 December 2026
+:package: Devices Dispatched: 6
+:1234: Dispatch Group numbers: G1558 G1549 G1554 G1559 G1540 G1560
+:bar_chart: MTD Dispatches: 23
+```
+
+A pending line, when there is one, is added after that as
+`:hourglass: Pending: ...`.
+
+The ops bot reads the saved report with the same `OPS_WRITE_API_KEY` as the
+other ops routes. Omit `date` to get today in IST.
+
+```
+GET /v1/dispatch-reports?date=2026-12-16
+X-API-Key: $OPS_WRITE_API_KEY
+```
+
+```
+200
+{
+  "ok": true,
+  "date": "2026-12-16",
+  "confirmed": true,
+  "report": {
+    "date": "2026-12-16",
+    "groups": ["G1558", "G1549"],
+    "count": 2,
+    "mtd": 23,
+    "extras": { "groups": [], "pending": [] },
+    "confirmedBy": "production@example.com",
+    "postedAt": "2026-12-16T12:00:00.000Z",
+    "text": "Daily dispatch Report",
+    "reposted": false
+  }
+}
+```
+
+`confirmed` is false and `report` is null when that day has not been posted.
+This route does not post to Slack.
+
+Set the webhook, then deploy the function and the rules. Do this yourself.
+Nothing in this repo deploys it or writes to the live project.
+
+1. In Slack, create an incoming webhook for `#aroleap-fulfilment`
+   (channel `C0BLTHXB6MQ`). Copy the `https://hooks.slack.com/services/...` URL.
+2. From this repo, with the Firebase CLI logged in and `firebase use` pointed
+   at the QC Track project:
+
+```
+firebase functions:secrets:set SLACK_DISPATCH_REPORT_WEBHOOK
+```
+
+Paste the webhook URL when prompted. Do not commit it, and do not put it in
+`.env` or GitHub. Leave the secret unset until you have the URL. Deploy of
+`postDispatchReport` fails until the secret exists. If the value is empty or
+is not an `https://hooks.slack.com/` URL, the function refuses to post and
+does not write the report.
+
+3. Deploy the poster, the ops read route, and the rules:
+
+```
+firebase deploy --only functions:postDispatchReport,functions:opsApi,firestore:rules
+```
+
+`firestore.rules` lets Admin and Production read `dispatchReports`. Clients
+cannot write that collection. The function writes it with the Admin SDK.
+The rules file also defines `isDashboard()`, which `partCounts` already
+called; without that function the rules do not compile.
+
+The app calls `postDispatchReport` in the default functions region
+(`us-central1`), the same region as the other functions. The function is
+`invoker: "public"` so the GitHub Pages origin can reach it; the signed-in
+user's role is what authorizes the post.
 
 ### Machines API (inventory bot)
 
@@ -1184,10 +1297,17 @@ rules, and does not write to the live project.
     with a service account. Bhargav should review the 30 revivable defaults
     and the common / occasional frequency flags on the Parts page. Edits
     there are kept on the next seed unless `--force` is used.
+14. **Dispatch report webhook.** Create a Slack incoming webhook for
+    `#aroleap-fulfilment`, then
+    `firebase functions:secrets:set SLACK_DISPATCH_REPORT_WEBHOOK` and paste
+    the URL. Deploy with
+    `firebase deploy --only functions:postDispatchReport,functions:opsApi,firestore:rules`.
+    See **Daily dispatch report**. Do not commit the webhook.
 
 `npm test` covers order status, the sheet row, import matching, the orders
 HTTP handler, the read-only machines API (auth, filters, status, and no
 media URLs), the ops write API (dispatch, installation, assignment, return,
-and refurbish), and returns / refurb / the part ledger (including that the
+refurbish, and the dispatch-report read), the daily dispatch report text and
+month-to-date count, and returns / refurb / the part ledger (including that the
 screen status and the API status match). `npm run build` is still the
 GitHub Pages build and does not deploy functions.

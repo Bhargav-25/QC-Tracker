@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import Layout from "../components/Layout.jsx";
 import OrdersList from "../pages/OrdersList.jsx";
+import DispatchReport from "../pages/DispatchReport.jsx";
 import OrderDetail from "../pages/OrderDetail.jsx";
 import MachineDetail from "../pages/MachineDetail.jsx";
 import Dashboard from "../pages/Dashboard.jsx";
@@ -345,10 +346,98 @@ function auditLog() {
   return <AuditLog entries={previewAudit} />;
 }
 
+const dispatchMachines = [
+  {
+    id: "m1558",
+    machineNumber: "X35M35",
+    groupNumber: "G1558",
+    finalPacking: packed,
+    dispatch: { dispatched: true, date: "2026-12-16", comment: "", includeStand: false },
+    delivery: { delivered: false },
+    installation: { installed: false },
+  },
+  {
+    id: "m1540",
+    machineNumber: "X35M40",
+    groupNumber: "G1540",
+    finalPacking: packed,
+    dispatch: { dispatched: false, date: "", includeStand: false },
+    delivery: { delivered: false },
+    installation: { installed: false },
+  },
+  {
+    id: "m1502",
+    machineNumber: "X35M02",
+    groupNumber: "G1502",
+    finalPacking: packed,
+    dispatch: { dispatched: true, date: "2026-12-04", includeStand: false },
+    delivery: { delivered: false },
+    installation: { installed: false },
+  },
+];
+
+const dispatchOrders = [
+  {
+    id: "G1558",
+    groupNumber: "G1558",
+    status: "Please Ship",
+    payment: "Paid",
+    customer: "Asha",
+    city: "Jaipur",
+    machineId: "m1558",
+    machineNumber: "X35M35",
+  },
+  {
+    id: "G1549",
+    groupNumber: "G1549",
+    status: "Please Ship",
+    payment: "COD",
+    customer: "Ravi",
+    city: "Surat",
+    machineId: "",
+    machineNumber: "",
+  },
+  {
+    id: "G1540",
+    groupNumber: "G1540",
+    status: "Please Ship",
+    payment: "Advance",
+    customer: "Leena",
+    city: "Indore",
+    machineId: "m1540",
+    machineNumber: "X35M40",
+  },
+  {
+    id: "G1502",
+    groupNumber: "G1502",
+    status: "Please Ship",
+    payment: "Paid",
+    customer: "Neil",
+    city: "Goa",
+    machineId: "m1502",
+    machineNumber: "X35M02",
+  },
+];
+
+function dispatchReport() {
+  const query = window.location.hash.split("?")[1] || "";
+  const role = new URLSearchParams(query).get("as") === "production" ? ROLES.PRODUCTION : ROLES.ADMIN;
+  return (
+    <DispatchReport
+      orders={[...orders, ...dispatchOrders]}
+      machines={[...machines, ...dispatchMachines]}
+      role={role}
+      currentUserEmail={role === ROLES.PRODUCTION ? "production@example.com" : "admin@example.com"}
+      preview
+    />
+  );
+}
+
 export default function PreviewApp() {
   return (
     <Layout role={ROLES.ADMIN} userEmail="production@example.com" missingCount={0}>
       <Routes>
+        <Route path="/__preview/dispatch-report" element={dispatchReport()} />
         <Route path="/__preview/orders" element={ordersList()} />
         <Route path="/__preview/orders/new" element={orderDetail(true)} />
         <Route path="/__preview/orders/:groupNumber" element={orderDetail()} />
@@ -358,6 +447,7 @@ export default function PreviewApp() {
         <Route path="/__preview/revive" element={<ReviveQueuePage items={previewQueue} currentUserEmail="production@example.com" preview />} />
         <Route path="/__preview/audit-log" element={auditLog()} />
         {/* Same paths the real pages link to, so clicks stay inside this preview. */}
+        <Route path="/dispatch-report" element={dispatchReport()} />
         <Route path="/orders" element={ordersList()} />
         <Route path="/audit-log" element={auditLog()} />
         <Route path="/orders/new" element={orderDetail(true)} />

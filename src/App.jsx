@@ -13,6 +13,7 @@ import ManageUsers from "./pages/ManageUsers.jsx";
 import AuditLog from "./pages/AuditLog.jsx";
 import DuplicateMachines from "./pages/DuplicateMachines.jsx";
 import OrdersList from "./pages/OrdersList.jsx";
+import DispatchReport from "./pages/DispatchReport.jsx";
 import OrderDetail from "./pages/OrderDetail.jsx";
 import PartsPage from "./pages/PartsPage.jsx";
 import ReviveQueuePage from "./pages/ReviveQueuePage.jsx";
@@ -270,6 +271,20 @@ export default function App() {
           element={
             <Gate role={role} allow={[ROLES.ADMIN, ROLES.SALES, ROLES.PRODUCTION]}>
               <OrdersList orders={orders} machines={machines} role={role} ordersError={ordersError} />
+            </Gate>
+          }
+        />
+        <Route
+          path="/dispatch-report"
+          element={
+            <Gate role={role} allow={[ROLES.ADMIN, ROLES.PRODUCTION]}>
+              <DispatchReport
+                orders={orders}
+                machines={machines}
+                role={role}
+                currentUserEmail={authUser.email}
+                ordersError={ordersError}
+              />
             </Gate>
           }
         />
