@@ -1435,3 +1435,60 @@ h4 {
     flex-wrap: wrap;
   }
 }
+
+/* Dispatch Report type. These follow the phone rules so a later
+   breakpoint cannot shrink them back. Scoped to this screen. */
+.dispatch-wrap .page-header h1 {
+  font-size: 32px;
+}
+
+.dispatch-card .dispatch-check,
+.dispatch-card .dispatch-link-btn,
+.dispatch-picker .btn,
+.report-bar .btn {
+  font-size: 17px;
+}
+
+.dispatch-card .order-gn,
+.dispatch-picker .order-gn {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.dispatch-card .order-customer {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.dispatch-card .dispatch-meta {
+  font-size: 18px;
+  font-weight: 500;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.dispatch-card .dispatch-meta .order-machine {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+}
+
+.dispatch-card .helper-text,
+.dispatch-picker .helper-text,
+.report-bar .helper-text {
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.dispatch-card .status-tag,
+.dispatch-picker .status-tag {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.report-bar .report-bar-count {
+  font-size: 28px;
+}
