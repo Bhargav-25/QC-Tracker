@@ -979,6 +979,9 @@ h4 {
   width: 100%;
   justify-content: center;
   margin-top: 8px;
+  position: relative;
+  z-index: 16;
+  scroll-margin-bottom: 160px;
 }
 
 .assigned-machine {
@@ -1129,6 +1132,8 @@ h4 {
 }
 
 .dispatch-picker {
+  position: relative;
+  z-index: 16;
   margin-top: 10px;
 }
 

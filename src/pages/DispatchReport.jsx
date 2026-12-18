@@ -106,6 +106,7 @@ export default function DispatchReport({
   const [notice, setNotice] = useState("");
   const edited = useRef(false);
   const confirmButtonRef = useRef(null);
+  const assignButtonRef = useRef(null);
   const canRepost = canRepostDispatchReport(role);
   const canAssign = canAssignOrderMachine(role);
 
@@ -185,6 +186,12 @@ export default function DispatchReport({
     }
     return subscribeToMonthlyTarget(setMonthlyTarget, () => setMonthlyTarget(DEFAULT_MONTHLY_TARGET));
   }, [preview]);
+
+  useEffect(() => {
+    if (!linkGroup || !selectedId) return undefined;
+    assignButtonRef.current?.scrollIntoView({ block: "center", inline: "nearest" });
+    return undefined;
+  }, [linkGroup, selectedId]);
 
   useEffect(() => {
     if (!confirming) return undefined;
@@ -277,6 +284,10 @@ export default function DispatchReport({
 
   async function handleAssign(order, machine) {
     setPageError("");
+    if (!order || !machine) {
+      setPageError("Choose a Packed machine, then tap Assign.");
+      return;
+    }
     const currentId = order.machineId || "";
     const replacing = currentId && currentId !== machine.id;
     if (replacing) {
@@ -528,7 +539,13 @@ export default function DispatchReport({
                         ))}
                       </div>
                     )}
+                    {pageError && (
+                      <p className="helper-text" style={{ color: "var(--rust)" }} role="alert">
+                        {pageError}
+                      </p>
+                    )}
                     <button
+                      ref={assignButtonRef}
                       type="button"
                       className="btn btn-primary assign-btn"
                       disabled={!selected || busyGroup === row.groupNumber}
