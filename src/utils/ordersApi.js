@@ -107,7 +107,7 @@ export async function assignMachineToOrder({ order, machine, userEmail }) {
   const orderRef = doc(db, "orders", groupNumberToId(order.groupNumber));
   const machineRef = doc(db, "machines", machine.id);
 
-  await runTransaction(async (tx) => {
+  await runTransaction(db, async (tx) => {
     const orderSnap = await tx.get(orderRef);
     const machineSnap = await tx.get(machineRef);
     if (!orderSnap.exists()) throw new Error("That order no longer exists.");
@@ -150,7 +150,7 @@ export async function unassignMachineFromOrder({ order, machine, userEmail }) {
   const orderRef = doc(db, "orders", groupNumberToId(order.groupNumber));
   const machineRef = machine?.id ? doc(db, "machines", machine.id) : null;
 
-  await runTransaction(async (tx) => {
+  await runTransaction(db, async (tx) => {
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists()) throw new Error("That order no longer exists.");
     if (machineRef) {
