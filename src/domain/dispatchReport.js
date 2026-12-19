@@ -279,14 +279,12 @@ function plainLabel(value) {
   return text || "—";
 }
 
-export function dispatchMachineLines(groups, orders, machines) {
+export function dispatchMachineLines(groups, orders) {
   return (groups || []).map((group) => {
     const order = findOrder(orders, group);
-    const machine = machineForGroup(group, order, machines);
-    const machineNumber = plainLabel(machine?.machineNumber || order?.machineNumber || group);
     const customer = plainLabel(order?.customer);
     const city = plainLabel(order?.city);
-    return `✅ ${machineNumber} · 👤 ${customer} · 📍 ${city}`;
+    return `✅ ${plainLabel(group)} · 👤 ${customer} · 📍 ${city}`;
   });
 }
 
@@ -325,13 +323,21 @@ export function formatTomorrowLine(rows) {
   return `⏳ Tomorrow: ${parts.join(", ")}`;
 }
 
-// Packed machines that are not on an order and have no group number.
-export function readyStockCount(machines, orders) {
+// Packed machines that are not on an order, have no group number, and are not
+// the machine behind a group confirmed in today's report.
+export function readyStockCount(machines, orders, dispatchedGroups = []) {
   const linkedIds = new Set();
   const linkedNumbers = new Set();
   for (const order of orders || []) {
     if (order?.machineId) linkedIds.add(order.machineId);
     const number = String(order?.machineNumber || "").trim();
+    if (number) linkedNumbers.add(number);
+  }
+  for (const group of dispatchedGroups || []) {
+    const order = findOrder(orders, cleanGroupToken(String(group || "")));
+    const machine = machineForGroup(cleanGroupToken(String(group || "")), order, machines);
+    if (machine?.id) linkedIds.add(machine.id);
+    const number = String(machine?.machineNumber || order?.machineNumber || "").trim();
     if (number) linkedNumbers.add(number);
   }
   const seen = new Set();
@@ -342,7 +348,8 @@ export function readyStockCount(machines, orders) {
     if (computeStatus(machine) !== STATUS.PACKED) continue;
     if (cleanGroupToken(String(machine.groupNumber || ""))) continue;
     if (linkedIds.has(machine.id)) continue;
-    if (machine.machineNumber && linkedNumbers.has(machine.machineNumber)) continue;
+    const number = String(machine.machineNumber || "").trim();
+    if (number && linkedNumbers.has(number)) continue;
     count += 1;
   }
   return count;
@@ -428,7 +435,7 @@ export function composeDispatchReport({ date, machines, orders, tickedGroups, ex
   const { barLine, percent } = scoreboardProgress(mtd, target);
   const machineLines = dispatchMachineLines(groups, orders, machines);
   const tomorrow = tomorrowShipments({ date, orders, machines, excludeGroups: groups });
-  const readyStock = readyStockCount(machines, orders);
+  const readyStock = readyStockCount(machines, orders, groups);
   const footerLines = [
     formatTomorrowLine(tomorrow),
     formatReadyStockLine(readyStock),
@@ -457,7 +464,8 @@ export function cleanGroupToken(value) {
   if (typeof value !== "string") return "";
   let text = normalizeGroupNumber(value).replace(/\s+/g, "");
   if (!text) return "";
-  if (/^g/i.test(text)) text = `G${text.slice(1)}`;
+  if (/^\d+$/.test(text)) text = `G${text}`;
+  else if (/^g/i.test(text)) text = `G${text.slice(1)}`;
   return text;
 }
 

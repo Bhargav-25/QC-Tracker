@@ -142,11 +142,19 @@ export default function DispatchReport({
     if (edited.current) return;
     const saved = posted?.status === "posted" && posted.date === date ? posted : null;
     if (saved) {
-      const selected = new Set(saved.groups || []);
+      const selected = new Set(
+        (saved.groups || []).map((group) => cleanGroupToken(String(group || ""))).filter(Boolean)
+      );
       const next = {};
       for (const row of rows) next[row.groupNumber] = selected.has(row.groupNumber);
       setTicked(next);
-      setExtraGroups(Array.isArray(saved.extras?.groups) ? saved.extras.groups : []);
+      setExtraGroups(
+        [...new Set(
+          (Array.isArray(saved.extras?.groups) ? saved.extras.groups : [])
+            .map((group) => cleanGroupToken(String(group || "")))
+            .filter(Boolean)
+        )]
+      );
       return;
     }
     const next = {};

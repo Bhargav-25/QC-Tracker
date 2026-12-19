@@ -187,7 +187,8 @@ describe("report text and month-to-date count", () => {
       pending: [],
     });
     assert.match(report.text, /Today: 4     MTD: 5     Target: 60/);
-    assert.match(report.text, /✅ X35M35 · 👤 Meera · 📍 Pune/);
+    assert.match(report.text, /✅ G1558 · 👤 Meera · 📍 Pune/);
+    assert.equal(report.text.includes("X35M35"), false);
     assert.equal(report.text.includes("G1602"), false);
     assert.equal(report.text.includes("hourglass"), false);
     assert.equal(report.blocks[0].text.text, "📦🚚 Dispatch Report · Wed 16 Dec 🗓️");
@@ -256,7 +257,7 @@ describe("report text and month-to-date count", () => {
         "Today: 1     MTD: 1     Target: 1",
         `${"▓".repeat(20)}  100%`,
         "",
-        "✅ X35M35 · 👤 Akhil Verma · 📍 Noida",
+        "✅ G1558 · 👤 Akhil Verma · 📍 Noida",
         "",
         "⏳ Tomorrow: G1600 Later Clinic",
         "🏭 Ready stock: 5 packed machines",
@@ -269,7 +270,7 @@ describe("report text and month-to-date count", () => {
       header: formatScoreboardHeader(TODAY),
       scoreLine: formatScoreLine(1, 1, 1),
       barLine: report.blocks.find((block) => block.type === "section").text.text.split("\n")[1],
-      machineLines: dispatchMachineLines(["G1558"], orders, machines),
+      machineLines: dispatchMachineLines(["G1558"], orders),
       footerLines: report.footerLines,
     });
     assert.equal(blocks[0].type, "header");
@@ -283,7 +284,104 @@ describe("report text and month-to-date count", () => {
 describe("posting rules", () => {
   it("cleans a typed group number", () => {
     assert.equal(cleanGroupToken(" g1558 "), "G1558");
+    assert.equal(cleanGroupToken("1555"), "G1555");
+    assert.equal(cleanGroupToken(" 1555 "), "G1555");
     assert.equal(cleanGroupToken("G338/9"), "G338/9");
+    assert.equal(cleanGroupToken("1555A"), "1555A");
+  });
+
+  it("looks up a bare extra number and prints the group on each line", () => {
+    const orders = [
+      order({
+        id: "G1555",
+        groupNumber: "G1555",
+        customer: "Sehat Matters",
+        city: "New Delhi",
+      }),
+      order({
+        id: "G1541",
+        groupNumber: "G1541",
+        customer: "Aniket Singh",
+        city: "Lucknow",
+        machineId: "m1541",
+        machineNumber: "X35M48",
+      }),
+    ];
+    const machines = [
+      packed({ id: "m1541", machineNumber: "X35M48", groupNumber: "G1541" }),
+    ];
+    const parsed = parseReportRequest({
+      date: TODAY,
+      groups: ["G1541"],
+      extraGroups: ["1555", "G1555"],
+    });
+    assert.deepEqual(parsed.value.extraGroups, ["G1555"]);
+    const report = composeDispatchReport({
+      date: TODAY,
+      machines,
+      orders,
+      tickedGroups: parsed.value.groups,
+      extraGroups: parsed.value.extraGroups,
+      monthlyTarget: 60,
+    });
+    assert.deepEqual(report.groups, ["G1541", "G1555"]);
+    assert.deepEqual(report.machineLines, [
+      "✅ G1541 · 👤 Aniket Singh · 📍 Lucknow",
+      "✅ G1555 · 👤 Sehat Matters · 📍 New Delhi",
+    ]);
+    assert.equal(report.text.includes("X35M48"), false);
+    assert.equal(report.text.includes("✅ 1555"), false);
+  });
+
+  it("counts only free packed machines as ready stock", () => {
+    const machines = [
+      packed({ id: "free-1", machineNumber: "X35F01", groupNumber: "" }),
+      packed({ id: "free-2", machineNumber: "X35F02", groupNumber: "" }),
+      packed({ id: "linked", machineNumber: "X35M48", groupNumber: "G1541" }),
+      packed({ id: "by-number", machineNumber: "X35M49", groupNumber: "" }),
+      packed({ id: "today", machineNumber: "X35M50", groupNumber: "" }),
+      packed({
+        id: "shipped",
+        machineNumber: "X35M51",
+        groupNumber: "",
+        dispatch: { dispatched: true, date: TODAY },
+      }),
+    ];
+    const orders = [
+      order({
+        id: "G1541",
+        groupNumber: "G1541",
+        machineId: "linked",
+        machineNumber: "X35M48",
+      }),
+      order({
+        id: "G1549",
+        groupNumber: "G1549",
+        machineId: "",
+        machineNumber: "X35M49",
+      }),
+      order({
+        id: "G1550",
+        groupNumber: "G1550",
+        machineId: "today",
+        machineNumber: "X35M50",
+      }),
+    ];
+    assert.equal(readyStockCount(machines, orders), 2);
+    assert.equal(readyStockCount(machines, orders, ["G1550"]), 2);
+    const loose = [
+      packed({ id: "free-1", machineNumber: "X35F01", groupNumber: "" }),
+      packed({ id: "today", machineNumber: "X35M50", groupNumber: "" }),
+    ];
+    assert.equal(readyStockCount(loose, [], ["G1550"]), 2);
+    const held = [
+      packed({ id: "free-1", machineNumber: "X35F01", groupNumber: "" }),
+      packed({ id: "today", machineNumber: "X35M50", groupNumber: "" }),
+    ];
+    assert.equal(
+      readyStockCount(held, [order({ id: "G1550", groupNumber: "G1550", machineId: "today", machineNumber: "X35M50" })], ["G1550"]),
+      1
+    );
   });
 
   it("rejects a bad payload and a second post from production", () => {
