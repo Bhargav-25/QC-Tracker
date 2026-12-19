@@ -798,17 +798,19 @@ Slack also gets header, divider, and section blocks with the same words:
 Today: 6     MTD: 23     Target: 60
 ▓▓▓▓▓▓▓▓░░░░░░░░░░░░  38%
 
-✅ X35M35 · 👤 Akhil Verma · 📍 Noida
+✅ G1558 · 👤 Akhil Verma · 📍 Noida
 
 ⏳ Tomorrow: G1600 Later Clinic
 🏭 Ready stock: 5 packed machines
 ```
 
 Tomorrow lists only orders whose shipping date is the next day and that
-already have a machine. It is left out when there are none. Ready stock is
-Packed machines with no group and no order, and the line is left out unless
-that count is greater than 3. `🎉 Target hit!` is added only when MTD is at
-least the target.
+already have a machine. It is left out when there are none. A bare number
+such as `1555` is stored and posted as `G1555`. Each dispatched line starts
+with the group number. Ready stock is Packed machines with no group and no
+order, excluding the machine on a group in that day's report. The line is
+left out unless that count is greater than 3. `🎉 Target hit!` is added
+only when MTD is at least the target.
 
 The ops bot reads the saved report with the same `OPS_WRITE_API_KEY` as the
 other ops routes. Omit `date` to get today in IST.
